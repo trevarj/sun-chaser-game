@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const prefix = `Sunchaser:${scope.pathname}:`;
-const cacheName = `${prefix}e0d07ac03f8fb0670de72d237fd6623e956f57deee6ddd9f026c4e83a7158bc2`;
+const cacheName = `${prefix}a6c7b24b180e7f500ebe88263bc2ccdc4a94ff94e804b2480230690d01d12fa4`;
 const index = new URL('index.html', scope);
 const files = new Set(JSON.parse('["index.144x144.png","index.180x180.png","index.512x512.png","index.apple-touch-icon.png","index.audio.position.worklet.js","index.audio.worklet.js","index.html","index.icon.png","index.js","index.manifest.json","index.offline.html","index.pck","index.png","index.wasm","loading-landscape.webp","loading-portrait.webp","loading-wordmark.webp"]').map(path => new URL(path, scope).href));
 
