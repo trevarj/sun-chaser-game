@@ -86,7 +86,7 @@
   </button>
   <script src="index.js" defer></script>
   <script>
-    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12315248,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12315424,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
     const canvas = document.getElementById('canvas');
     const status = document.getElementById('status');
     const message = document.getElementById('status-text');
@@ -95,15 +95,24 @@
     const retry = document.getElementById('load-retry');
     const fullscreen = document.getElementById('fullscreen');
     const touch = matchMedia('(pointer: coarse)');
+    const fullscreenMode = matchMedia('(display-mode: fullscreen)');
+    const serviceWorker = navigator.serviceWorker;
+    let fullscreenChosen = false;
+    const loadedController = serviceWorker?.controller;
 
     function watchUpdates(registration) {
       const update = document.getElementById('update');
-      let requested = null;
+      let requested = false;
+      let checking = false;
+
+      function outdated() {
+        return loadedController && serviceWorker.controller && loadedController !== serviceWorker.controller;
+      }
 
       function refresh() {
         const waiting = registration.waiting;
-        update.hidden = !registration.active || waiting?.state !== 'installed';
-        update.disabled = waiting === requested;
+        update.hidden = !outdated() && (!registration.active || waiting?.state !== 'installed');
+        update.disabled = requested;
       }
 
       function watchInstall() {
@@ -121,49 +130,64 @@
       }, true);
       update.addEventListener('click', () => {
         const waiting = registration.waiting;
-        if (!waiting) return;
+        if (waiting?.state !== 'installed' && !outdated()) return;
         window.dispatchEvent(new Event('sunchaser:before-update'));
-        requested = waiting;
-        update.disabled = true;
-        waiting.postMessage({ type: 'activate', scope: registration.scope });
-      });
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        requested = true;
         refresh();
-        if (requested && navigator.serviceWorker.controller === requested) {
-          requested = null;
+        if (waiting?.state === 'installed') {
+          waiting.postMessage({ type: 'activate', scope: registration.scope });
+        } else {
           location.reload();
         }
       });
+      serviceWorker.addEventListener('controllerchange', () => {
+        if (requested) location.reload();
+        else refresh();
+      });
 
       function check() {
-        if (document.hidden || !navigator.onLine || registration.installing || registration.waiting) return;
-        registration.update().catch(error => console.warn('Update check failed:', error.message));
+        if (checking || document.hidden || !navigator.onLine || registration.installing || registration.waiting) return;
+        checking = true;
+        registration.update()
+          .catch(error => console.warn('Update check failed:', error.message))
+          .finally(() => { checking = false; });
       }
+      document.addEventListener('visibilitychange', check);
       window.addEventListener('online', check);
       window.addEventListener('focus', check);
       setInterval(check, 5 * 60 * 1000);
+      check();
     }
 
     function updateFullscreen() {
-      fullscreen.hidden = status.hidden === false || !touch.matches || !document.fullscreenEnabled;
-      fullscreen.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
+      const inFullscreen = !!document.fullscreenElement;
+      fullscreen.hidden = !status.hidden || !touch.matches || !document.fullscreenEnabled ||
+        (fullscreenMode.matches && !inFullscreen);
+      fullscreen.setAttribute('aria-label', inFullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
     }
 
-    fullscreen.addEventListener('click', async () => {
+    async function toggleFullscreen() {
+      fullscreenChosen = true;
       try {
         if (document.fullscreenElement) {
           await document.exitFullscreen();
         } else {
-          await document.documentElement.requestFullscreen();
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
           await screen.orientation?.lock?.('landscape').catch(() => {});
         }
       } catch (error) {
         console.warn('Fullscreen unavailable:', error.message);
       }
       canvas.focus();
+    }
+
+    fullscreen.addEventListener('click', toggleFullscreen);
+    window.addEventListener('sunchaser:play', () => {
+      if (!fullscreenChosen && !fullscreen.hidden && !document.fullscreenElement) toggleFullscreen();
     });
     canvas.addEventListener('contextmenu', event => event.preventDefault());
     touch.addEventListener('change', updateFullscreen);
+    fullscreenMode.addEventListener('change', updateFullscreen);
     document.addEventListener('fullscreenchange', updateFullscreen);
 
     retry.addEventListener('click', () => location.reload());
@@ -204,8 +228,8 @@
       status.hidden = true;
       canvas.focus();
       updateFullscreen();
-      if (config.serviceWorker && 'serviceWorker' in navigator) {
-        navigator.serviceWorker.register(config.serviceWorker, { updateViaCache: 'none' })
+      if (config.serviceWorker && serviceWorker) {
+        serviceWorker.register(config.serviceWorker, { updateViaCache: 'none' })
           .then(watchUpdates)
           .catch(error => console.warn('Offline mode unavailable:', error.message));
       }
