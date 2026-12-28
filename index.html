@@ -1,192 +1,218 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <!-- viewport-fit=cover so the canvas reaches under rounded corners; the game
-         reads env(safe-area-inset-*) for HUD placement. -->
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#10162b" />
-    <meta name="description" content="Sunchaser - ride the hills, outrun the night." />
-    <title>Sunchaser</title>
-    <link rel="manifest" href="/sun-chaser-game/manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="/sun-chaser-game/icons/icon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/sun-chaser-game/icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="/sun-chaser-game/icons/apple-touch-icon.png" />
-    <style>
-      /* The boot screen is inline, unminified and dependency-free so it paints
-         before a single byte of wasm arrives. */
-      :root {
-        --ink: #f4efe6;
-        --sky-top: #10162b;
-        --sky-bottom: #47305a;
-        --sun: #ffb46b;
-      }
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body {
-        height: 100%;
-        overflow: hidden;
-        overscroll-behavior: none;
-        background: var(--sky-top);
-        color: var(--ink);
-        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      #canvas-host { position: fixed; inset: 0; }
-      canvas {
-        display: block;
-        width: 100%;
-        height: 100%;
-        /* The game owns every gesture on the play surface. The rest of the
-           document stays zoomable, which is deliberate: user-scalable=no is the
-           wrong tool and breaks text scaling for people who need it. */
-        touch-action: none;
-        user-select: none;
-        -webkit-user-select: none;
-        -webkit-tap-highlight-color: transparent;
-        outline: none;
-      }
-      #boot {
-        position: fixed;
-        inset: 0;
-        display: grid;
-        place-content: center;
-        gap: 1.5rem;
-        text-align: center;
-        background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-bottom) 100%);
-        transition: opacity 420ms ease;
-        z-index: 10;
-      }
-      #boot[data-ready] { opacity: 0; pointer-events: none; }
-      #boot h1 {
-        font-size: clamp(1.75rem, 6vw, 3rem);
-        font-weight: 600;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-      }
-      #boot .sun {
-        width: clamp(72px, 18vw, 132px);
-        aspect-ratio: 1;
-        margin: 0 auto;
-        border-radius: 50%;
-        background: radial-gradient(circle, var(--sun) 55%, rgba(255, 180, 107, 0) 72%);
-        animation: breathe 2.4s ease-in-out infinite;
-      }
-      @keyframes breathe {
-        0%, 100% { transform: scale(1); opacity: 0.9; }
-        50% { transform: scale(1.06); opacity: 1; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        #boot .sun { animation: none; }
-      }
-      #boot .bar {
-        width: min(60vw, 260px);
-        height: 3px;
-        margin: 0 auto;
-        border-radius: 999px;
-        background: rgba(244, 239, 230, 0.18);
-        overflow: hidden;
-      }
-      #boot .bar i {
-        display: block;
-        height: 100%;
-        width: 0%;
-        background: var(--ink);
-        transition: width 120ms linear;
-      }
-      #boot .status { font-size: 0.8rem; opacity: 0.6; letter-spacing: 0.08em; }
-      #boot .error { color: #ff9a8b; max-width: 34ch; line-height: 1.5; font-size: 0.85rem; }
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e2930">
+  <meta name="description" content="Ride toy-plastic hills, catch the clouds, and outrun the setting sun.">
+  <title>Sunchaser</title>
+  <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
 
-      /* Landscape-first. In portrait the playfield is letterboxed down to a
-         narrow band, so it is worth saying so rather than letting the player
-         assume the game is broken. Shown only when the window is genuinely
-         portrait, and never on a desktop window that merely happens to be tall. */
-      #rotate {
-        position: fixed;
-        inset: 0;
-        display: none;
-        place-content: center;
-        gap: 1rem;
-        text-align: center;
-        background: rgba(12, 16, 34, 0.86);
-        backdrop-filter: blur(6px);
-        z-index: 5;
-        font-size: 0.95rem;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-      }
-      @media (orientation: portrait) and (pointer: coarse) {
-        #rotate { display: grid; }
-      }
-      #rotate .phone {
-        width: 54px;
-        height: 92px;
-        margin: 0 auto;
-        border: 3px solid var(--ink);
-        border-radius: 10px;
-        opacity: 0.9;
-        animation: tip 2.6s ease-in-out infinite;
-      }
-      @keyframes tip {
-        0%, 45% { transform: rotate(0deg); }
-        60%, 100% { transform: rotate(-90deg); }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        #rotate .phone { animation: none; transform: rotate(-90deg); }
-      }
-
-      #update {
-        position: fixed;
-        left: 50%;
-        bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-        transform: translateX(-50%);
-        display: none;
-        gap: 0.75rem;
-        align-items: center;
-        padding: 0.6rem 0.9rem;
-        border-radius: 999px;
-        background: rgba(12, 16, 34, 0.92);
-        color: var(--ink);
-        font-size: 0.8rem;
-        z-index: 6;
-      }
-      #update button {
-        font: inherit;
-        color: #10162b;
-        background: var(--ink);
-        border: 0;
-        border-radius: 999px;
-        padding: 0.35rem 0.8rem;
-        cursor: pointer;
-      }
-    </style>
-    <script type="module" crossorigin src="/sun-chaser-game/assets/index-C54if4WD.js"></script>
-  </head>
-  <body>
-    <div id="canvas-host">
-      <canvas id="sunchaser-canvas" tabindex="0"></canvas>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #fff3da; background: #0e2930; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+    #canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; min-width: 100%; min-height: 100%; max-width: 100%; max-height: 100%; outline: 0; touch-action: none; }
+    #status {
+      position: absolute; inset: 0; isolation: isolate; display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center;
+      padding: max(1rem, 4vh, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+               max(1rem, 6vh, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+      background: linear-gradient(#68b8e4, #c1e8e4);
+    }
+    #status[hidden], #progress[hidden], #fullscreen[hidden], #load-retry[hidden] { display: none; }
+    #load-scene { position: absolute; inset: 0; z-index: -1; }
+    #load-scene img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    #status h1 { width: min(440px, 72vw, 82vh); margin: 0; text-align: center; color: #163e53; }
+    #status h1 img { display: block; width: 100%; height: auto; }
+    #load-panel {
+      grid-row: 3; width: min(100%, 24rem); display: grid; gap: .55rem;
+      padding: .85rem 1.1rem; border: 2px solid #fff9e9; border-radius: 1.2rem;
+      background: #103c50f4; color: #fffaf0; box-shadow: 0 4px 0 #12324766;
+    }
+    #load-caption { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
+    #status-text { margin: 0; font-size: 1rem; font-weight: 750; line-height: 1.25; overflow-wrap: anywhere; }
+    #load-percent { color: #ffda50; font-size: .9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    #progress { display: block; width: 100%; height: .66rem; accent-color: #ffda50; }
+    #load-retry {
+      justify-self: start; min-height: 44px; padding: .4rem 1rem;
+      border: 0; border-radius: 100px; color: #163e53; background: #ffda50;
+      font: inherit; font-weight: 800; cursor: pointer;
+    }
+    #fullscreen { position: absolute; left: max(.55rem, env(safe-area-inset-left)); bottom: max(.55rem, env(safe-area-inset-bottom)); width: 44px; height: 44px; border: 1px solid #fff3da80; border-radius: 12px; color: #fff3da; background: #0e2930de; padding: 0; display: grid; place-items: center; }
+    #fullscreen:focus-visible, #update:focus-visible, #load-retry:focus-visible { outline: 3px solid #fff3da; outline-offset: 2px; }
+    #fullscreen svg { width: 21px; height: 21px; }
+    /* Sit below the sound/pause corner, clear of the title dock and fullscreen control. */
+    #update {
+      position: absolute; top: max(calc(min(9vw, 14.5vh) + .6rem), env(safe-area-inset-top));
+      right: max(.55rem, env(safe-area-inset-right)); min-height: 44px; padding: .5rem .85rem;
+      border: 2px solid #163e53; border-radius: 22px; background: #ffda50; color: #163e53;
+      font: 800 .875rem/1.1 system-ui, sans-serif; box-shadow: 0 3px 0 #163e53; cursor: pointer;
+    }
+    #update:hover { background: #ffed99; }
+    #update:active { transform: translateY(2px); box-shadow: 0 1px 0 #163e53; }
+    @media (max-aspect-ratio: 5/3), (max-width: 760px) {
+      #update { max-width: 3.5rem; padding: .25rem; border-radius: 14px; font-size: .75rem; }
+    }
+    @media (max-aspect-ratio: 121/100) {
+      #update { top: max(calc(min(13.4vw, 10.7vh) + .6rem), env(safe-area-inset-top)); right: max(.35rem, env(safe-area-inset-right)); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="Sunchaser game"></canvas>
+  <section id="status" role="status" aria-live="polite">
+    <picture id="load-scene" aria-hidden="true">
+      <source media="(aspect-ratio < 1 / 1)" srcset="loading-portrait.webp">
+      <img src="loading-landscape.webp" alt="" fetchpriority="high">
+    </picture>
+    <h1><img src="loading-wordmark.webp" width="900" height="219" alt="Sunchaser"></h1>
+    <div id="load-panel">
+      <div id="load-caption">
+        <p id="status-text">Loading Citrus Hill…</p>
+        <span id="load-percent" aria-hidden="true"></span>
+      </div>
+      <progress id="progress" aria-label="Game loading progress"></progress>
+      <button id="load-retry" type="button" hidden>Retry</button>
     </div>
+  </section>
+  <div aria-live="polite">
+    <button id="update" type="button" title="Update available. Reload the game now." hidden>Update game</button>
+  </div>
+  <button id="fullscreen" type="button" aria-label="Enter fullscreen" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
+  </button>
+  <script src="index.js" defer></script>
+  <script>
+    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12274776,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+    const canvas = document.getElementById('canvas');
+    const status = document.getElementById('status');
+    const message = document.getElementById('status-text');
+    const progress = document.getElementById('progress');
+    const percent = document.getElementById('load-percent');
+    const retry = document.getElementById('load-retry');
+    const fullscreen = document.getElementById('fullscreen');
+    const touch = matchMedia('(pointer: coarse)');
 
-    <div id="boot">
-      <div class="sun" aria-hidden="true"></div>
-      <h1>Sunchaser</h1>
-      <div class="bar"><i id="boot-bar"></i></div>
-      <p class="status" id="boot-status">loading</p>
-      <p class="error" id="boot-error" hidden></p>
-    </div>
+    function watchUpdates(registration) {
+      const update = document.getElementById('update');
+      let requested = null;
 
-    <div id="rotate">
-      <div class="phone" aria-hidden="true"></div>
-      <p>Turn your device sideways</p>
-    </div>
+      function refresh() {
+        const waiting = registration.waiting;
+        update.hidden = !registration.active || waiting?.state !== 'installed';
+        update.disabled = waiting === requested;
+      }
 
-    <div id="update" role="status">
-      <span>A new version is ready.</span>
-      <button id="update-reload" type="button">Reload</button>
-    </div>
+      function watchInstall() {
+        const worker = registration.installing ?? registration.waiting;
+        worker?.addEventListener('statechange', refresh);
+        refresh();
+      }
 
-  </body>
+      registration.addEventListener('updatefound', watchInstall);
+      watchInstall();
+
+      // Godot normally consumes Tab on the canvas. Allow native focus navigation here.
+      canvas.addEventListener('keydown', event => {
+        if (!update.hidden && event.key === 'Tab') event.stopImmediatePropagation();
+      }, true);
+      update.addEventListener('click', () => {
+        const waiting = registration.waiting;
+        if (!waiting) return;
+        window.dispatchEvent(new Event('sunchaser:before-update'));
+        requested = waiting;
+        update.disabled = true;
+        waiting.postMessage({ type: 'activate', scope: registration.scope });
+      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        refresh();
+        if (requested && navigator.serviceWorker.controller === requested) {
+          requested = null;
+          location.reload();
+        }
+      });
+
+      function check() {
+        if (document.hidden || !navigator.onLine || registration.installing || registration.waiting) return;
+        registration.update().catch(error => console.warn('Update check failed:', error.message));
+      }
+      window.addEventListener('online', check);
+      window.addEventListener('focus', check);
+      setInterval(check, 5 * 60 * 1000);
+    }
+
+    function updateFullscreen() {
+      fullscreen.hidden = status.hidden === false || !touch.matches || !document.fullscreenEnabled;
+      fullscreen.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
+    }
+
+    fullscreen.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else {
+          await document.documentElement.requestFullscreen();
+          await screen.orientation?.lock?.('landscape').catch(() => {});
+        }
+      } catch (error) {
+        console.warn('Fullscreen unavailable:', error.message);
+      }
+      canvas.focus();
+    });
+    canvas.addEventListener('contextmenu', event => event.preventDefault());
+    touch.addEventListener('change', updateFullscreen);
+    document.addEventListener('fullscreenchange', updateFullscreen);
+
+    retry.addEventListener('click', () => location.reload());
+
+    function showFailure(error) {
+      progress.hidden = true;
+      percent.textContent = '';
+      message.textContent = `Sunchaser could not start. ${error}`;
+      retry.hidden = false;
+    }
+
+    async function boot() {
+      if (typeof Engine === 'undefined') {
+        showFailure('The game loader could not be downloaded.');
+        return;
+      }
+      const missing = Engine.getMissingFeatures({ threads: false });
+      if (missing.length) {
+        showFailure(`Your browser is missing: ${missing.join(', ')}.`);
+        return;
+      }
+      const engine = new Engine({ ...config, canvas, serviceWorker: '' });
+      try {
+        await engine.startGame({
+          onProgress(loaded, total) {
+            if (total <= 0) return;
+            progress.max = total;
+            progress.value = loaded;
+            const reading = Math.min(100, Math.floor(100 * loaded / total));
+            percent.textContent = `${reading}%`;
+            if (reading === 100) message.textContent = 'Starting the game…';
+          },
+        });
+      } catch (error) {
+        showFailure(error);
+        return;
+      }
+      status.hidden = true;
+      canvas.focus();
+      updateFullscreen();
+      if (config.serviceWorker && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.register(config.serviceWorker, { updateViaCache: 'none' })
+          .then(watchUpdates)
+          .catch(error => console.warn('Offline mode unavailable:', error.message));
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  </script>
+</body>
 </html>
+
