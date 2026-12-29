@@ -22,7 +22,22 @@
                max(1rem, 6vh, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
       background: linear-gradient(#68b8e4, #c1e8e4);
     }
-    #status[hidden], #progress[hidden], #fullscreen[hidden], #load-retry[hidden] { display: none; }
+    #status[hidden], #progress[hidden], #fullscreen[hidden], #load-retry[hidden], #rotate[hidden] { display: none; }
+    #canvas[inert] { visibility: hidden; }
+    #rotate {
+      position: absolute; inset: 0; z-index: 1; display: grid; place-items: center;
+      padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+               max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+      background: linear-gradient(#0e293020, #0e293077), url('loading-portrait.webp') center / cover;
+    }
+    #rotate-panel {
+      width: min(100%, 22rem); padding: 1.4rem; text-align: center;
+      border: 2px solid #fff9e9; border-radius: 1.2rem;
+      background: #103c50f4; color: #fffaf0; box-shadow: 0 4px 0 #12324766;
+    }
+    #rotate svg { display: block; width: 3rem; height: 3rem; margin: 0 auto .65rem; color: #ffda50; }
+    #rotate h2 { margin: 0; font-size: 1.3rem; }
+    #rotate p { margin: .4rem 0 0; }
     #load-scene { position: absolute; inset: 0; z-index: -1; }
     #load-scene img { display: block; width: 100%; height: 100%; object-fit: cover; }
     #status h1 { width: min(440px, 72vw, 82vh); margin: 0; text-align: center; color: #163e53; }
@@ -41,12 +56,12 @@
       border: 0; border-radius: 100px; color: #163e53; background: #ffda50;
       font: inherit; font-weight: 800; cursor: pointer;
     }
-    #fullscreen { position: absolute; left: max(.55rem, env(safe-area-inset-left)); bottom: max(.55rem, env(safe-area-inset-bottom)); width: 44px; height: 44px; border: 1px solid #fff3da80; border-radius: 12px; color: #fff3da; background: #0e2930de; padding: 0; display: grid; place-items: center; }
+    #fullscreen { position: absolute; z-index: 2; left: max(.55rem, env(safe-area-inset-left)); bottom: max(.55rem, env(safe-area-inset-bottom)); width: 44px; height: 44px; border: 1px solid #fff3da80; border-radius: 12px; color: #fff3da; background: #0e2930de; padding: 0; display: grid; place-items: center; }
     #fullscreen:focus-visible, #update:focus-visible, #load-retry:focus-visible { outline: 3px solid #fff3da; outline-offset: 2px; }
     #fullscreen svg { width: 21px; height: 21px; }
     /* Sit below the sound/pause corner, clear of the title dock and fullscreen control. */
     #update {
-      position: absolute; top: max(calc(min(9vw, 14.5vh) + .6rem), env(safe-area-inset-top));
+      position: absolute; z-index: 2; top: max(calc(min(9vw, 14.5vh) + .6rem), env(safe-area-inset-top));
       right: max(.55rem, env(safe-area-inset-right)); min-height: 44px; padding: .5rem .85rem;
       border: 2px solid #163e53; border-radius: 22px; background: #ffda50; color: #163e53;
       font: 800 .875rem/1.1 system-ui, sans-serif; box-shadow: 0 3px 0 #163e53; cursor: pointer;
@@ -78,6 +93,16 @@
       <button id="load-retry" type="button" hidden>Retry</button>
     </div>
   </section>
+  <section id="rotate" aria-labelledby="rotate-title" hidden>
+    <div id="rotate-panel">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="7" y="24" width="34" height="19" rx="4"/>
+        <path d="M37 32v3M32 17a11 11 0 0 0-19-7l-4 4m0-7v7h7"/>
+      </svg>
+      <h2 id="rotate-title">Turn your device sideways</h2>
+      <p>Sunchaser plays in landscape.</p>
+    </div>
+  </section>
   <div aria-live="polite">
     <button id="update" type="button" title="Update available. Reload the game now." hidden>Update game</button>
   </div>
@@ -86,7 +111,7 @@
   </button>
   <script src="index.js" defer></script>
   <script>
-    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":16984632,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":16996240,"index.wasm":39513091},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
     const canvas = document.getElementById('canvas');
     const status = document.getElementById('status');
     const message = document.getElementById('status-text');
@@ -94,8 +119,11 @@
     const percent = document.getElementById('load-percent');
     const retry = document.getElementById('load-retry');
     const fullscreen = document.getElementById('fullscreen');
+    const rotate = document.getElementById('rotate');
     const touch = matchMedia('(pointer: coarse)');
+    const portrait = matchMedia('(orientation: portrait)');
     const fullscreenMode = matchMedia('(display-mode: fullscreen)');
+    const android = navigator.userAgentData?.platform === 'Android' || /\bAndroid\b/.test(navigator.userAgent);
     const serviceWorker = navigator.serviceWorker;
     let fullscreenChosen = false;
     const loadedController = serviceWorker?.controller;
@@ -159,10 +187,20 @@
       check();
     }
 
-    function updateFullscreen() {
+    function updateDisplay() {
+      const mobile = android || touch.matches;
+      const blocked = mobile && portrait.matches;
+      const wasBlocked = canvas.inert;
+      if (blocked && !wasBlocked) window.dispatchEvent(new Event('sunchaser:orientation-blocked'));
+      canvas.inert = blocked;
+      status.inert = blocked;
+      rotate.hidden = !blocked;
+      if (!blocked && wasBlocked && status.hidden) canvas.focus();
+
       const inFullscreen = !!document.fullscreenElement;
-      fullscreen.hidden = !status.hidden || !touch.matches || !document.fullscreenEnabled ||
-        (fullscreenMode.matches && !inFullscreen);
+      const available = mobile && document.fullscreenEnabled && (!fullscreenMode.matches || inFullscreen);
+      fullscreen.toggleAttribute('data-available', available);
+      fullscreen.hidden = !available || (!status.hidden && !blocked);
       fullscreen.setAttribute('aria-label', inFullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
     }
 
@@ -178,7 +216,7 @@
       } catch (error) {
         console.warn('Fullscreen unavailable:', error.message);
       }
-      canvas.focus();
+      if (!canvas.inert && status.hidden) canvas.focus();
     }
 
     fullscreen.addEventListener('click', toggleFullscreen);
@@ -186,9 +224,11 @@
       if (!fullscreenChosen && !fullscreen.hidden && !document.fullscreenElement) toggleFullscreen();
     });
     canvas.addEventListener('contextmenu', event => event.preventDefault());
-    touch.addEventListener('change', updateFullscreen);
-    fullscreenMode.addEventListener('change', updateFullscreen);
-    document.addEventListener('fullscreenchange', updateFullscreen);
+    touch.addEventListener('change', updateDisplay);
+    portrait.addEventListener('change', updateDisplay);
+    fullscreenMode.addEventListener('change', updateDisplay);
+    document.addEventListener('fullscreenchange', updateDisplay);
+    updateDisplay();
 
     retry.addEventListener('click', () => location.reload());
 
@@ -226,8 +266,8 @@
         return;
       }
       status.hidden = true;
-      canvas.focus();
-      updateFullscreen();
+      updateDisplay();
+      if (!canvas.inert) canvas.focus();
       if (config.serviceWorker && serviceWorker) {
         serviceWorker.register(config.serviceWorker, { updateViaCache: 'none' })
           .then(watchUpdates)
